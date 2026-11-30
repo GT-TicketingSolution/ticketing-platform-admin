@@ -34,8 +34,8 @@ export default function AddEditSeatForm({
   const [isVerticalAisle, setIsVerticalAisle] = useState<boolean>(true);
   const [isHorizontalAisle, setIsHorizontalAisle] = useState<boolean>(false);
   const [hasMultipleAisles, setHasMultipleAisles] = useState<boolean>(false);
-  const [numVerticalAisles, setNumVerticalAisles] = useState<number>(1);
-  const [numHorizontalAisles, setNumHorizontalAisles] = useState<number>(1);
+  const [numVerticalAisles, setNumVerticalAisles] = useState<number | "">(1);
+  const [numHorizontalAisles, setNumHorizontalAisles] = useState<number | "">(1);
   const [aislePosition, setAislePosition] = useState<number>(0);
   const [verticalAislePositions, setVerticalAislePositions] = useState<number[]>([0]);
   const [horizontalAislePositions, setHorizontalAislePositions] = useState<number[]>([0]);
@@ -94,42 +94,44 @@ export default function AddEditSeatForm({
   const effectiveCols = cols === "" ? 1 : Math.max(1, cols);
 
   useEffect(() => {
-    const vCount = Math.max(1, numVerticalAisles);
+    const vCount = hasMultipleAisles
+      ? numVerticalAisles === "" || numVerticalAisles < 1
+        ? 0
+        : numVerticalAisles
+      : isVerticalAisle
+        ? 1
+        : 0;
+    if (vCount === 0) return;
     setVerticalAislePositions((prev) => {
       if (prev.length === vCount) {
         return prev.map((p) => Math.min(effectiveCols, p));
       }
       return Array.from({ length: vCount }, (_, idx) => {
         if (prev[idx] !== undefined) return Math.min(effectiveCols, prev[idx]);
-        return Math.min(
-          effectiveCols,
-          idx === 0
-            ? aislePosition
-            : Math.max(1, Math.floor((effectiveCols * idx) / vCount))
-        );
+        return Math.min(effectiveCols, idx);
       });
     });
-  }, [numVerticalAisles, effectiveCols]);
+  }, [numVerticalAisles, hasMultipleAisles, isVerticalAisle, effectiveCols]);
 
   useEffect(() => {
-    const hCount = Math.max(1, numHorizontalAisles);
+    const hCount = hasMultipleAisles
+      ? numHorizontalAisles === "" || numHorizontalAisles < 1
+        ? 0
+        : numHorizontalAisles
+      : isHorizontalAisle
+        ? 1
+        : 0;
+    if (hCount === 0) return;
     setHorizontalAislePositions((prev) => {
       if (prev.length === hCount) {
         return prev.map((p) => Math.min(effectiveRows, p));
       }
       return Array.from({ length: hCount }, (_, idx) => {
         if (prev[idx] !== undefined) return Math.min(effectiveRows, prev[idx]);
-        return Math.min(
-          effectiveRows,
-          idx === 0
-            ? aisleType === "HORIZONTAL"
-              ? aislePosition
-              : 0
-            : Math.max(1, Math.floor((effectiveRows * idx) / hCount))
-        );
+        return 0; // Default all horizontal aisles to 0 (stacked in order at the top before R1)
       });
     });
-  }, [numHorizontalAisles, effectiveRows]);
+  }, [numHorizontalAisles, hasMultipleAisles, isHorizontalAisle, effectiveRows]);
 
   useEffect(() => {
     if (aisleType === "VERTICAL") {
@@ -283,6 +285,41 @@ export default function AddEditSeatForm({
     }
   };
 
+  const handleMultipleAisleChange = (
+    field: "numVerticalAisles" | "numHorizontalAisles",
+    val: string,
+    setter: React.Dispatch<React.SetStateAction<number | "">>,
+    label: string,
+  ) => {
+    const clean = val.replace(/\D/g, "");
+    if (clean === "") {
+      setter("");
+      setErrors((prev) => ({ ...prev, [field]: `${label} must be at least 1` }));
+      return;
+    }
+    const num = parseInt(clean, 10);
+    if (num < 1) {
+      setter(0);
+      setErrors((prev) => ({ ...prev, [field]: `${label} must be at least 1` }));
+    } else if (num > 100) {
+      setter(100);
+      setErrors((prev) => ({ ...prev, [field]: `Maximum 100 ${label.toLowerCase()}s allowed` }));
+    } else {
+      setter(num);
+      if (errors[field]) setErrors((prev) => ({ ...prev, [field]: "" }));
+    }
+  };
+
+  const handleMultipleAisleBlur = (
+    field: "numVerticalAisles" | "numHorizontalAisles",
+    val: number | "",
+    label: string,
+  ) => {
+    if (val === "" || val < 1) {
+      setErrors((prev) => ({ ...prev, [field]: `${label} must be at least 1` }));
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const newErrors: { [k: string]: string } = {};
@@ -301,6 +338,15 @@ export default function AddEditSeatForm({
       newErrors.cols = "Column count must be at least 1";
     } else if (cols > MAX_SEAT_COLS) {
       newErrors.cols = `Maximum ${MAX_SEAT_COLS} columns allowed`;
+    }
+
+    if (hasAisle && hasMultipleAisles) {
+      if (numVerticalAisles === "" || numVerticalAisles < 1) {
+        newErrors.numVerticalAisles = "Vertical aisle count must be at least 1";
+      }
+      if (numHorizontalAisles === "" || numHorizontalAisles < 1) {
+        newErrors.numHorizontalAisles = "Horizontal aisle count must be at least 1";
+      }
     }
 
     if (hasAisle === null) {
@@ -800,17 +846,27 @@ export default function AddEditSeatForm({
                           width: "18px",
                           height: "18px",
                           borderRadius: "4px",
-                          border: hasMultipleAisles || isVerticalAisle
-                            ? "1.5px solid #0284C7"
-                            : "1.5px solid #CBD5E1",
-                          background: hasMultipleAisles || isVerticalAisle ? "#0284C7" : "#FFFFFF",
+                          border: hasMultipleAisles
+                            ? isVerticalAisle
+                              ? "1.5px solid #94A3B8"
+                              : "1.5px solid #CBD5E1"
+                            : isVerticalAisle
+                              ? "1.5px solid #0284C7"
+                              : "1.5px solid #CBD5E1",
+                          background: hasMultipleAisles
+                            ? isVerticalAisle
+                              ? "#94A3B8"
+                              : "#FFFFFF"
+                            : isVerticalAisle
+                              ? "#0284C7"
+                              : "#FFFFFF",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
                           flexShrink: 0,
                         }}
                       >
-                        {(hasMultipleAisles || isVerticalAisle) && (
+                        {isVerticalAisle && (
                           <svg
                             width="12"
                             height="12"
@@ -886,17 +942,27 @@ export default function AddEditSeatForm({
                           width: "18px",
                           height: "18px",
                           borderRadius: "4px",
-                          border: hasMultipleAisles || isHorizontalAisle
-                            ? "1.5px solid #0284C7"
-                            : "1.5px solid #CBD5E1",
-                          background: hasMultipleAisles || isHorizontalAisle ? "#0284C7" : "#FFFFFF",
+                          border: hasMultipleAisles
+                            ? isHorizontalAisle
+                              ? "1.5px solid #94A3B8"
+                              : "1.5px solid #CBD5E1"
+                            : isHorizontalAisle
+                              ? "1.5px solid #0284C7"
+                              : "1.5px solid #CBD5E1",
+                          background: hasMultipleAisles
+                            ? isHorizontalAisle
+                              ? "#94A3B8"
+                              : "#FFFFFF"
+                            : isHorizontalAisle
+                              ? "#0284C7"
+                              : "#FFFFFF",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
                           flexShrink: 0,
                         }}
                       >
-                        {(hasMultipleAisles || isHorizontalAisle) && (
+                        {isHorizontalAisle && (
                           <svg
                             width="12"
                             height="12"
@@ -953,10 +1019,10 @@ export default function AddEditSeatForm({
                         const nextVal = !hasMultipleAisles;
                         setHasMultipleAisles(nextVal);
                         if (nextVal) {
-                          setIsVerticalAisle(true);
-                          setIsHorizontalAisle(true);
-                          setNumVerticalAisles(1);
-                          setNumHorizontalAisles(1);
+                          // Retain current selection; if neither, default to vertical
+                          if (!isVerticalAisle && !isHorizontalAisle) {
+                            setIsVerticalAisle(true);
+                          }
                         }
                       }}
                       style={{
@@ -1011,16 +1077,6 @@ export default function AddEditSeatForm({
                         >
                           Multiple Aisles
                         </span>
-                        <span
-                          style={{
-                            fontSize: "11px",
-                            color: "#64748B",
-                            display: "block",
-                            marginTop: "2px",
-                          }}
-                        >
-                          Allow more than one aisle in the selected direction(s).
-                        </span>
                       </div>
                     </div>
 
@@ -1047,21 +1103,32 @@ export default function AddEditSeatForm({
                             Multiple Vertical
                           </label>
                           <input
-                            type="number"
-                            min={1}
-                            max={100}
-                            value={numVerticalAisles}
-                            onChange={(e) => {
-                              const v = parseInt(e.target.value, 10);
-                              setNumVerticalAisles(
-                                isNaN(v) ? 1 : Math.max(1, v),
-                              );
-                            }}
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="Min: 1"
+                            value={numVerticalAisles === "" ? "" : numVerticalAisles}
+                            onChange={(e) =>
+                              handleMultipleAisleChange(
+                                "numVerticalAisles",
+                                e.target.value,
+                                setNumVerticalAisles,
+                                "Vertical aisle count",
+                              )
+                            }
+                            onBlur={() =>
+                              handleMultipleAisleBlur(
+                                "numVerticalAisles",
+                                numVerticalAisles,
+                                "Vertical aisle count",
+                              )
+                            }
                             style={{
                               width: "100%",
                               height: "38px",
                               background: "#FFFFFF",
-                              border: "1.5px solid #CBD5E1",
+                              border: errors.numVerticalAisles
+                                ? "1.5px solid #DC2626"
+                                : "1.5px solid #CBD5E1",
                               borderRadius: "8px",
                               padding: "0 10px",
                               fontSize: "13px",
@@ -1071,6 +1138,19 @@ export default function AddEditSeatForm({
                               boxSizing: "border-box",
                             }}
                           />
+                          {errors.numVerticalAisles && (
+                            <span
+                              style={{
+                                fontSize: "10px",
+                                color: "#DC2626",
+                                marginTop: "2px",
+                                display: "block",
+                                fontWeight: 500,
+                              }}
+                            >
+                              {errors.numVerticalAisles}
+                            </span>
+                          )}
                         </div>
 
                         <div>
@@ -1086,21 +1166,32 @@ export default function AddEditSeatForm({
                             Multiple Horizontal
                           </label>
                           <input
-                            type="number"
-                            min={1}
-                            max={100}
-                            value={numHorizontalAisles}
-                            onChange={(e) => {
-                              const v = parseInt(e.target.value, 10);
-                              setNumHorizontalAisles(
-                                isNaN(v) ? 1 : Math.max(1, v),
-                              );
-                            }}
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="Min: 1"
+                            value={numHorizontalAisles === "" ? "" : numHorizontalAisles}
+                            onChange={(e) =>
+                              handleMultipleAisleChange(
+                                "numHorizontalAisles",
+                                e.target.value,
+                                setNumHorizontalAisles,
+                                "Horizontal aisle count",
+                              )
+                            }
+                            onBlur={() =>
+                              handleMultipleAisleBlur(
+                                "numHorizontalAisles",
+                                numHorizontalAisles,
+                                "Horizontal aisle count",
+                              )
+                            }
                             style={{
                               width: "100%",
                               height: "38px",
                               background: "#FFFFFF",
-                              border: "1.5px solid #CBD5E1",
+                              border: errors.numHorizontalAisles
+                                ? "1.5px solid #DC2626"
+                                : "1.5px solid #CBD5E1",
                               borderRadius: "8px",
                               padding: "0 10px",
                               fontSize: "13px",
@@ -1110,6 +1201,19 @@ export default function AddEditSeatForm({
                               boxSizing: "border-box",
                             }}
                           />
+                          {errors.numHorizontalAisles && (
+                            <span
+                              style={{
+                                fontSize: "10px",
+                                color: "#DC2626",
+                                marginTop: "2px",
+                                display: "block",
+                                fontWeight: 500,
+                              }}
+                            >
+                              {errors.numHorizontalAisles}
+                            </span>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1340,11 +1444,23 @@ export default function AddEditSeatForm({
                   userSelect: isDraggingAisle ? "none" : "auto",
                 }}
               >
-                {/* ── CASE 1: MULTIPLE AISLES / BOTH DIRECTIONS (Image 4) ── */}
+                {/* ── CASE 1: MULTIPLE AISLES / BOTH DIRECTIONS  */}
                 {isMultiDirection ? (
                   (() => {
-                    const vCount = Math.max(1, numVerticalAisles);
-                    const hCount = Math.max(1, numHorizontalAisles);
+                    const vCount = hasMultipleAisles
+                      ? numVerticalAisles === "" || numVerticalAisles < 1
+                        ? 0
+                        : numVerticalAisles
+                      : isVerticalAisle
+                        ? 1
+                        : 0;
+                    const hCount = hasMultipleAisles
+                      ? numHorizontalAisles === "" || numHorizontalAisles < 1
+                        ? 0
+                        : numHorizontalAisles
+                      : isHorizontalAisle
+                        ? 1
+                        : 0;
 
                     return (
                       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
@@ -1354,11 +1470,41 @@ export default function AddEditSeatForm({
                           <div style={{ width: "36px", marginRight: "6px", flexShrink: 0 }} />
 
                           {Array.from({ length: displayCols + 1 }, (_, slotIdx) => {
-                            const vAislesHere = Array.from({ length: vCount }, (_, idx) => idx).filter(
-                              (idx) => (verticalAislePositions[idx] ?? 0) === slotIdx
-                            );
+                            const vAislesHere = vCount > 0
+                              ? Array.from({ length: vCount }, (_, idx) => idx).filter(
+                                  (idx) => (verticalAislePositions[idx] ?? 0) === slotIdx
+                                )
+                              : [];
                             return (
                               <React.Fragment key={`m-col-slot-${slotIdx}`}>
+                                {slotIdx > 0 && (
+                                  <div
+                                    key={`m-col-${slotIdx}`}
+                                    style={{
+                                      width: "44px",
+                                      height: "20px",
+                                      textAlign: "center",
+                                      fontSize: "11px",
+                                      fontWeight: 800,
+                                      color: "#64748B",
+                                      background: "#F1F5F9",
+                                      borderRadius: "4px",
+                                      padding: "2px 0",
+                                      marginRight:
+                                        slotIdx === displayCols || vAislesHere.length > 0
+                                          ? "0px"
+                                          : "8px",
+                                      flexShrink: 0,
+                                      display: "flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                      boxSizing: "border-box",
+                                    }}
+                                  >
+                                    C{slotIdx}
+                                  </div>
+                                )}
+
                                 {vAislesHere.length > 0 && (
                                   <div
                                     style={{
@@ -1466,37 +1612,7 @@ export default function AddEditSeatForm({
                                           ▶
                                         </button>
                                       </div>
-                                    ))}
-                                  </div>
-                                )}
-
-                                {slotIdx > 0 && (
-                                  <div
-                                    key={`m-col-${slotIdx}`}
-                                    style={{
-                                      width: "44px",
-                                      height: "20px",
-                                      textAlign: "center",
-                                      fontSize: "11px",
-                                      fontWeight: 800,
-                                      color: "#64748B",
-                                      background: "#F1F5F9",
-                                      borderRadius: "4px",
-                                      padding: "2px 0",
-                                      marginRight:
-                                        slotIdx === displayCols && vAislesHere.length === 0
-                                          ? "0px"
-                                          : vAislesHere.length > 0
-                                            ? "0px"
-                                            : "8px",
-                                      flexShrink: 0,
-                                      display: "flex",
-                                      alignItems: "center",
-                                      justifyContent: "center",
-                                      boxSizing: "border-box",
-                                    }}
-                                  >
-                                    C{slotIdx}
+                                    ))} 
                                   </div>
                                 )}
                               </React.Fragment>
@@ -1507,9 +1623,11 @@ export default function AddEditSeatForm({
                         {/* 2. Grid Rows Interleaved with Horizontal Aisles */}
                         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                           {Array.from({ length: displayRows + 1 }, (_, rSlotIdx) => {
-                            const hAislesHere = Array.from({ length: hCount }, (_, idx) => idx).filter(
-                              (idx) => (horizontalAislePositions[idx] ?? 0) === rSlotIdx
-                            );
+                            const hAislesHere = hCount > 0
+                              ? Array.from({ length: hCount }, (_, idx) => idx).filter(
+                                  (idx) => (horizontalAislePositions[idx] ?? 0) === rSlotIdx
+                                )
+                              : [];
 
                             return (
                               <React.Fragment key={`m-rslot-${rSlotIdx}`}>
@@ -1617,68 +1735,151 @@ export default function AddEditSeatForm({
                                       title={`Grab & drag Horizontal Aisle ${hCount > 1 ? hIdx + 1 : ""} to reposition`}
                                     >
                                       {Array.from({ length: displayCols + 1 }, (_, slotIdx) => {
-                                        const vAislesHere = Array.from({ length: vCount }, (_, idx) => idx).filter(
-                                          (idx) => (verticalAislePositions[idx] ?? 0) === slotIdx
-                                        );
-                                        const isEnd = slotIdx === displayCols && vAislesHere.length === 0;
+                                        const vAislesHere = vCount > 0
+                                          ? Array.from({ length: vCount }, (_, idx) => idx).filter(
+                                              (idx) => (verticalAislePositions[idx] ?? 0) === slotIdx
+                                            )
+                                          : [];
 
                                         return (
                                           <React.Fragment key={`h-seg-${hIdx}-${slotIdx}`}>
-                                            {/* Intersections at slotIdx */}
-                                            {vAislesHere.map((vIdx, i) => {
-                                              const isLast = slotIdx === displayCols && i === vAislesHere.length - 1;
-                                              const isTopLeft = rSlotIdx === 0 && slotIdx === 0;
+                                            {/* Corridor across Column slotIdx: Matches column widths down to the exact pixel */}
+                                            {slotIdx > 0 && (() => {
+                                              const isLastCol = slotIdx === displayCols;
+                                              const hasNextAisle = vAislesHere.length > 0;
+                                              // If not last column and no vertical aisle after it, width is 52px (44px + 8px gap) to span seamlessly
+                                              const segWidth = isLastCol || hasNextAisle ? "44px" : "52px";
+                                              const closesCorridorRight = isLastCol && !hasNextAisle;
+
                                               return (
                                                 <div
-                                                  key={`h-intersect-${hIdx}-${slotIdx}-${vIdx}`}
                                                   style={{
-                                                    width: "52px",
+                                                    width: segWidth,
                                                     height: "38px",
                                                     background: isDraggingAisle
                                                       ? "rgba(186, 230, 253, 0.95)"
                                                       : "rgba(224, 242, 254, 0.75)",
                                                     borderTop: "2px dashed #0284C7",
-                                                    borderLeft: isTopLeft ? "none" : "2px dashed #0284C7",
-                                                    borderBottom: isTopLeft ? "none" : "2px dashed #0284C7",
-                                                    borderRight: isLast ? "2px dashed #0284C7" : "none",
-                                                    borderRadius: isLast ? "0 8px 8px 0" : "0",
+                                                    borderBottom: "2px dashed #0284C7",
+                                                    borderLeft: "none",
+                                                    borderRight: closesCorridorRight ? "2px dashed #0284C7" : "none",
+                                                    borderRadius: closesCorridorRight ? "0 8px 8px 0" : "0",
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                    fontSize: "11px",
+                                                    fontWeight: 800,
+                                                    color: "#0369A1",
+                                                    letterSpacing: "1px",
                                                     boxSizing: "border-box",
                                                     flexShrink: 0,
                                                     marginRight: "0px",
                                                   }}
-                                                />
+                                                >
+                                                  {slotIdx === Math.ceil(displayCols / 2) && <span>AISLE</span>}
+                                                </div>
                                               );
-                                            })}
+                                            })()}
 
-                                            {/* Corridor across Column slotIdx */}
-                                            {slotIdx > 0 && (
-                                              <div
-                                                style={{
-                                                  width: "44px",
-                                                  height: "38px",
-                                                  background: isDraggingAisle
-                                                    ? "rgba(186, 230, 253, 0.95)"
-                                                    : "rgba(224, 242, 254, 0.75)",
-                                                  borderTop: "2px dashed #0284C7",
-                                                  borderBottom: "2px dashed #0284C7",
-                                                  borderLeft: "none",
-                                                  borderRight: isEnd ? "2px dashed #0284C7" : "none",
-                                                  borderRadius: isEnd ? "0 8px 8px 0" : "0",
-                                                  display: "flex",
-                                                  alignItems: "center",
-                                                  justifyContent: "center",
-                                                  fontSize: "11px",
-                                                  fontWeight: 800,
-                                                  color: "#0369A1",
-                                                  letterSpacing: "1px",
-                                                  boxSizing: "border-box",
-                                                  flexShrink: 0,
-                                                  marginRight: "0px",
-                                                }}
-                                              >
-                                                {slotIdx === Math.ceil(displayCols / 2) && <span>AISLE</span>}
-                                              </div>
-                                            )}
+                                            {/* Intersection(s) at slotIdx: Open corridor, no extra inner lines */}
+                                            {vAislesHere.length > 0 && (() => {
+                                              const isBottomMostGridRow =
+                                                rSlotIdx === displayRows &&
+                                                hIdx === hAislesHere[hAislesHere.length - 1];
+                                              return (
+                                                <div
+                                                  style={{
+                                                    display: "flex",
+                                                    flexShrink: 0,
+                                                    alignItems: "stretch",
+                                                  }}
+                                                >
+                                                  {slotIdx > 0 && (
+                                                    <div
+                                                      style={{
+                                                        width: "8px",
+                                                        height: "38px",
+                                                        background: isDraggingAisle
+                                                          ? "rgba(186, 230, 253, 0.95)"
+                                                          : "rgba(224, 242, 254, 0.75)",
+                                                        borderTop: "2px dashed #0284C7",
+                                                        borderBottom: "2px dashed #0284C7",
+                                                        boxSizing: "border-box",
+                                                        flexShrink: 0,
+                                                      }}
+                                                    />
+                                                  )}
+                                                  {vAislesHere.map((vIdx, i) => {
+                                                    const isFirstAisleAtStart = slotIdx === 0 && i === 0;
+                                                    const isLastAisleAtEnd = slotIdx === displayCols && i === vAislesHere.length - 1;
+                                                    return (
+                                                      <React.Fragment key={`h-intersect-${hIdx}-${slotIdx}-${vIdx}`}>
+                                                        {i > 0 && (
+                                                          <div
+                                                            style={{
+                                                              width: "8px",
+                                                              height: "38px",
+                                                              background: isDraggingAisle
+                                                                ? "rgba(186, 230, 253, 0.95)"
+                                                                : "rgba(224, 242, 254, 0.75)",
+                                                              borderTop: "2px dashed #0284C7",
+                                                              borderBottom: "2px dashed #0284C7",
+                                                              boxSizing: "border-box",
+                                                              flexShrink: 0,
+                                                            }}
+                                                          />
+                                                        )}
+                                                        <div
+                                                          style={{
+                                                            width: "52px",
+                                                            height: isBottomMostGridRow ? "38px" : "46px",
+                                                            marginBottom: isBottomMostGridRow ? "0px" : "-8px",
+                                                            background: isDraggingAisle
+                                                              ? "rgba(186, 230, 253, 0.95)"
+                                                              : "rgba(224, 242, 254, 0.75)",
+                                                            borderLeft: isFirstAisleAtStart ? "2px dashed #0284C7" : "none",
+                                                            borderRight: isLastAisleAtEnd ? "2px dashed #0284C7" : "none",
+                                                            borderTop: "none",
+                                                            borderBottom: isBottomMostGridRow ? "2px dashed #0284C7" : "none",
+                                                            borderRadius: isBottomMostGridRow
+                                                              ? isFirstAisleAtStart && isLastAisleAtEnd
+                                                                ? "0 0 8px 8px"
+                                                                : isFirstAisleAtStart
+                                                                  ? "0 0 0 8px"
+                                                                  : isLastAisleAtEnd
+                                                                    ? "0 8px 8px 0"
+                                                                    : "0"
+                                                              : isLastAisleAtEnd
+                                                                ? "0 8px 8px 0"
+                                                                : "0",
+                                                            boxSizing: "border-box",
+                                                            flexShrink: 0,
+                                                            marginRight: "0px",
+                                                            position: "relative",
+                                                            zIndex: 2,
+                                                          }}
+                                                        />
+                                                      </React.Fragment>
+                                                    );
+                                                  })}
+                                                  {slotIdx < displayCols && (
+                                                    <div
+                                                      style={{
+                                                        width: "8px",
+                                                        height: "38px",
+                                                        background: isDraggingAisle
+                                                          ? "rgba(186, 230, 253, 0.95)"
+                                                          : "rgba(224, 242, 254, 0.75)",
+                                                        borderTop: "2px dashed #0284C7",
+                                                        borderBottom: "2px dashed #0284C7",
+                                                        boxSizing: "border-box",
+                                                        flexShrink: 0,
+                                                      }}
+                                                    />
+                                                  )}
+                                                </div>
+                                              );
+                                            })()}
                                           </React.Fragment>
                                         );
                                       })}
@@ -1689,6 +1890,7 @@ export default function AddEditSeatForm({
                                 {/* Seat Row (for rowNum = rSlotIdx + 1, when rSlotIdx < displayRows) */}
                                 {rSlotIdx < displayRows && (() => {
                                   const rowNum = rSlotIdx + 1;
+                                  const isLastRow = rowNum === displayRows;
                                   return (
                                     <div
                                       key={`m-seat-row-${rowNum}`}
@@ -1717,73 +1919,14 @@ export default function AddEditSeatForm({
 
                                       {/* Row cells across column slots */}
                                       {Array.from({ length: displayCols + 1 }, (_, slotIdx) => {
-                                        const vAislesHere = Array.from({ length: vCount }, (_, idx) => idx).filter(
-                                          (idx) => (verticalAislePositions[idx] ?? 0) === slotIdx
-                                        );
+                                        const vAislesHere = vCount > 0
+                                          ? Array.from({ length: vCount }, (_, idx) => idx).filter(
+                                              (idx) => (verticalAislePositions[idx] ?? 0) === slotIdx
+                                            )
+                                          : [];
 
                                         return (
                                           <React.Fragment key={`m-sc-slot-${rowNum}-${slotIdx}`}>
-                                            {/* Vertical Aisle Segment(s) at slotIdx */}
-                                            {vAislesHere.length > 0 && (
-                                              <div
-                                                style={{
-                                                  display: "flex",
-                                                  gap: "8px",
-                                                  flexShrink: 0,
-                                                  margin:
-                                                    slotIdx === 0
-                                                      ? "0 8px 0 0"
-                                                      : slotIdx === displayCols
-                                                        ? "0 0 0 8px"
-                                                        : "0 8px",
-                                                }}
-                                              >
-                                                {vAislesHere.map((vIdx) => {
-                                                  const isLastRow = rowNum === displayRows;
-                                                  return (
-                                                    <div
-                                                      key={`m-v-aisle-seg-${vIdx}-${rowNum}`}
-                                                      onPointerDown={(e) => startAislePointerDrag(e, "VERTICAL", vIdx)}
-                                                      style={{
-                                                        width: "52px",
-                                                        height: "38px",
-                                                        background: isDraggingAisle
-                                                          ? "rgba(186, 230, 253, 0.95)"
-                                                          : "rgba(224, 242, 254, 0.75)",
-                                                        borderLeft: "2px dashed #0284C7",
-                                                        borderRight: "2px dashed #0284C7",
-                                                        borderTop: "none",
-                                                        borderBottom: isLastRow ? "2px dashed #0284C7" : "none",
-                                                        borderRadius: isLastRow ? "0 0 8px 8px" : "0",
-                                                        display: "flex",
-                                                        alignItems: "center",
-                                                        justifyContent: "center",
-                                                        boxSizing: "border-box",
-                                                        flexShrink: 0,
-                                                        cursor: "grab",
-                                                        userSelect: "none",
-                                                        touchAction: "none",
-                                                      }}
-                                                      title={`Grab & drag Vertical Aisle ${vCount > 1 ? vIdx + 1 : ""} to reposition`}
-                                                    >
-                                                      {rowNum === Math.ceil(displayRows / 2) && (
-                                                        <span
-                                                          style={{
-                                                            fontSize: "9px",
-                                                            fontWeight: 800,
-                                                            color: "#0369A1",
-                                                            letterSpacing: "1px",
-                                                          }}
-                                                        >
-                                                          {vCount > 1 ? `AISLE ${vIdx + 1}` : "AISLE"}
-                                                        </span>
-                                                      )}
-                                                    </div>
-                                                  );
-                                                })}
-                                              </div>
-                                            )}
-
                                             {/* Seat Cell at Column slotIdx */}
                                             {slotIdx > 0 && (() => {
                                               const colNum = slotIdx;
@@ -1807,11 +1950,9 @@ export default function AddEditSeatForm({
                                                     boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)",
                                                     boxSizing: "border-box",
                                                     marginRight:
-                                                      slotIdx === displayCols && vAislesHere.length === 0
+                                                      slotIdx === displayCols || vAislesHere.length > 0
                                                         ? "0px"
-                                                        : vAislesHere.length > 0
-                                                          ? "0px"
-                                                          : "8px",
+                                                        : "8px",
                                                   }}
                                                   title={`Row ${rowNum}, Column ${colNum} (Seat #${seatNumber})`}
                                                 >
@@ -1819,6 +1960,73 @@ export default function AddEditSeatForm({
                                                 </div>
                                               );
                                             })()}
+
+                                            {/* Vertical Aisle Segment(s): Continuous vertical corridor without row-by-row gaps */}
+                                            {vAislesHere.length > 0 && (
+                                              <div
+                                                style={{
+                                                  display: "flex",
+                                                  gap: "8px",
+                                                  flexShrink: 0,
+                                                  margin:
+                                                    slotIdx === 0
+                                                      ? "0 8px 0 0"
+                                                      : slotIdx === displayCols
+                                                        ? "0 0 0 8px"
+                                                        : "0 8px",
+                                                }}
+                                              >
+                                                {vAislesHere.map((vIdx) => {
+                                                  const hasBottomHorizontal =
+                                                    hCount > 0 &&
+                                                    Array.from({ length: hCount }, (_, idx) => horizontalAislePositions[idx] ?? 0).includes(displayRows);
+                                                  const closesAtBottom = isLastRow && !hasBottomHorizontal;
+                                                  return (
+                                                    <div
+                                                      key={`m-v-aisle-seg-${vIdx}-${rowNum}`}
+                                                      onPointerDown={(e) => startAislePointerDrag(e, "VERTICAL", vIdx)}
+                                                      style={{
+                                                        width: "52px",
+                                                        height: closesAtBottom ? "38px" : "46px",
+                                                        marginBottom: closesAtBottom ? "0px" : "-8px",
+                                                        background: isDraggingAisle
+                                                          ? "rgba(186, 230, 253, 0.95)"
+                                                          : "rgba(224, 242, 254, 0.75)",
+                                                        borderLeft: "2px dashed #0284C7",
+                                                        borderRight: "2px dashed #0284C7",
+                                                        borderTop: "none",
+                                                        borderBottom: closesAtBottom ? "2px dashed #0284C7" : "none",
+                                                        borderRadius: closesAtBottom ? "0 0 8px 8px" : "0",
+                                                        display: "flex",
+                                                        alignItems: "center",
+                                                        justifyContent: "center",
+                                                        boxSizing: "border-box",
+                                                        flexShrink: 0,
+                                                        cursor: "grab",
+                                                        userSelect: "none",
+                                                        touchAction: "none",
+                                                        position: "relative",
+                                                        zIndex: 2,
+                                                      }}
+                                                      title={`Grab & drag Vertical Aisle ${vCount > 1 ? vIdx + 1 : ""} to reposition`}
+                                                    >
+                                                      {rowNum === Math.ceil(displayRows / 2) && (
+                                                        <span
+                                                          style={{
+                                                            fontSize: "9px",
+                                                            fontWeight: 800,
+                                                            color: "#0369A1",
+                                                            letterSpacing: "1px",
+                                                          }}
+                                                        >
+                                                          {vCount > 1 ? `AISLE ${vIdx + 1}` : "AISLE"}
+                                                        </span>
+                                                      )}
+                                                    </div>
+                                                  );
+                                                })}
+                                              </div>
+                                            )}
                                           </React.Fragment>
                                         );
                                       })}
@@ -1831,8 +2039,7 @@ export default function AddEditSeatForm({
                         </div>
                       </div>
                     );
-                  })()
-                ) : isVerticalOnly ? (
+                  })()) : isVerticalOnly ? (
                   /* ── CASE 2: SINGLE VERTICAL AISLE (Image 2) ── */
                   <div
                     style={{
@@ -1892,8 +2099,8 @@ export default function AddEditSeatForm({
                                 flexShrink: 0,
                                 marginRight:
                                   slotIdx === displayCols ||
-                                  isAisleHere ||
-                                  isDropTarget
+                                    isAisleHere ||
+                                    isDropTarget
                                     ? "0px"
                                     : "8px",
                               }}

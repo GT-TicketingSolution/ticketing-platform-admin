@@ -72,7 +72,6 @@ export default function AssignReportAccessModal({
         background: "rgba(15, 23, 42, 0.65)",
         backdropFilter: "blur(4px)",
       }}
-      onClick={onClose}
     >
       <div
         style={{
